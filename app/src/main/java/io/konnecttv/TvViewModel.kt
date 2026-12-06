@@ -637,13 +637,42 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
             a.sh("am kill-all")
             setupStep(1)
             val file = File(getApplication<Application>().cacheDir, "aura-tv-home.apk")
+            val versionFile = File(getApplication<Application>().cacheDir, "aura-tv-home.version")
 
-            // Download Aura TV Home latest release APK if not cached or small
-            if (!file.exists() || file.length() < 100_000L) {
+            // Always check latest GitHub release tag so Boost never installs a stale cached APK
+            val latestTag = runCatching {
+                val headConn = java.net.URL("https://github.com/luthpunk/aura-tv-home/releases/latest")
+                    .openConnection() as java.net.HttpURLConnection
+                headConn.requestMethod = "HEAD"
+                headConn.instanceFollowRedirects = false
+                headConn.useCaches = false
+                headConn.setRequestProperty("Cache-Control", "no-cache")
+                headConn.connectTimeout = 8000
+                headConn.readTimeout = 8000
                 try {
-                    val url = java.net.URL("https://github.com/luthpunk/aura-tv-home/releases/latest/download/aura-tv-home.apk")
-                    var conn = url.openConnection() as java.net.HttpURLConnection
+                    val loc = headConn.getHeaderField("Location")
+                    loc?.substringAfterLast("/")?.takeIf { it.isNotBlank() && it != "latest" }
+                } finally {
+                    headConn.disconnect()
+                }
+            }.getOrNull()
+
+            val cachedTag = runCatching { versionFile.takeIf { it.exists() }?.readText()?.trim() }.getOrNull()
+            val hasValidCache = file.exists() && file.length() >= 100_000L
+            val needsDownload = !hasValidCache || latestTag == null || latestTag != cachedTag
+
+            if (needsDownload) {
+                val tmpFile = File(getApplication<Application>().cacheDir, "aura-tv-home.apk.tmp")
+                try {
+                    val downloadUrl = if (latestTag != null) {
+                        "https://github.com/luthpunk/aura-tv-home/releases/download/$latestTag/aura-tv-home.apk"
+                    } else {
+                        "https://github.com/luthpunk/aura-tv-home/releases/latest/download/aura-tv-home.apk"
+                    }
+                    var conn = java.net.URL(downloadUrl).openConnection() as java.net.HttpURLConnection
                     conn.instanceFollowRedirects = true
+                    conn.useCaches = false
+                    conn.setRequestProperty("Cache-Control", "no-cache")
                     conn.connectTimeout = 15000
                     conn.readTimeout = 30000
                     var status = conn.responseCode
@@ -652,18 +681,30 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                             status == java.net.HttpURLConnection.HTTP_MOVED_PERM ||
                             status == 307 || status == 308) && hops++ < 5) {
                         val loc = conn.getHeaderField("Location") ?: break
+                        conn.disconnect()
                         conn = java.net.URL(loc).openConnection() as java.net.HttpURLConnection
+                        conn.useCaches = false
+                        conn.setRequestProperty("Cache-Control", "no-cache")
                         conn.connectTimeout = 15000
                         conn.readTimeout = 30000
                         status = conn.responseCode
                     }
                     if (status == java.net.HttpURLConnection.HTTP_OK) {
                         conn.inputStream.use { input ->
-                            file.outputStream().use { output -> input.copyTo(output) }
+                            tmpFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        if (tmpFile.length() >= 100_000L) {
+                            if (file.exists()) file.delete()
+                            tmpFile.renameTo(file)
+                            if (latestTag != null) versionFile.writeText(latestTag)
+                        } else {
+                            tmpFile.delete()
                         }
                     }
+                    conn.disconnect()
                 } catch (dlEx: Exception) {
-                    android.util.Log.w("AuraTVTools", "Gagal unduh aura-tv-home.apk online, mencoba aset fallback", dlEx)
+                    tmpFile.delete()
+                    android.util.Log.w("AuraTVTools", "Gagal unduh aura-tv-home.apk terbaru, menggunakan cache/fallback", dlEx)
                 }
             }
 

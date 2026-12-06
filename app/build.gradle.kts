@@ -21,8 +21,8 @@ android {
         // Android 12+: RenderEffect gives real backdrop blur everywhere.
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.4.6-id"
+        versionCode = 12
+        versionName = "1.4.7-id"
         // Phones only: x86 builds would double Conscrypt's native size for emulators and Chromebooks.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

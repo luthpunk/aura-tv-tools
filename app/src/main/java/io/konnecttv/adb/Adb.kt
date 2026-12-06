@@ -95,24 +95,43 @@ class Adb(context: Context) : AbsAdbConnectionManager() {
         }
     }
 
+    /** Copies raw bytes onto the TV (e.g. bundled assets like scrcpy-server.jar). */
+    fun pushBytes(bytes: ByteArray, remote: String) {
+        openStream("exec:head -c ${bytes.size} > $remote; echo $END").use { stream ->
+            stream.openOutputStream().let { out -> out.write(bytes); out.flush() }
+            stream.readUntil { END in it }
+        }
+    }
+
     /** Captures a live PNG screenshot from the STB and decodes it into a Bitmap. */
     fun captureScreenshot(inSampleSize: Int = 1): android.graphics.Bitmap? {
         return try {
             openStream("exec:screencap -p").use { stream ->
                 val input = stream.openInputStream()
-                val baos = java.io.ByteArrayOutputStream()
+                val baos = java.io.ByteArrayOutputStream(262144)
                 val buf = ByteArray(16384)
+                // Sliding 8-byte tail to detect PNG IEND + 4-byte CRC without O(N^2) toByteArray() copies
+                val tail = ByteArray(8)
+                var tailLen = 0
                 while (true) {
                     val n = try { input.read(buf) } catch (_: Exception) { -1 }
                     if (n < 0) break
+                    if (n == 0) continue
                     baos.write(buf, 0, n)
-                    val len = baos.size()
-                    if (len >= 8) {
-                        val b = baos.toByteArray()
-                        if (b[len - 8] == 0x49.toByte() && b[len - 7] == 0x45.toByte() &&
-                            b[len - 6] == 0x4e.toByte() && b[len - 5] == 0x44.toByte()) {
-                            break
-                        }
+                    if (n >= 8) {
+                        System.arraycopy(buf, n - 8, tail, 0, 8)
+                        tailLen = 8
+                    } else {
+                        val keep = minOf(tailLen, 8 - n)
+                        if (keep > 0) System.arraycopy(tail, tailLen - keep, tail, 0, keep)
+                        System.arraycopy(buf, 0, tail, keep, n)
+                        tailLen = keep + n
+                    }
+                    if (tailLen == 8 &&
+                        tail[0] == 0x49.toByte() && tail[1] == 0x45.toByte() &&
+                        tail[2] == 0x4e.toByte() && tail[3] == 0x44.toByte()
+                    ) {
+                        break
                     }
                 }
                 val arr = baos.toByteArray()
