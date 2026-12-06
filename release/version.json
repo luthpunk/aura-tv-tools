@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "1.4.6-id",
+  "versionCode": 12,
+  "versionName": "1.4.7-id",
   "apkUrl": "https://github.com/luthpunk/aura-tv-tools/releases/latest/download/aura-tv-tools.apk",
-  "changelog": "fix: import kotlinx.coroutines.isActive in TvViewModel",
-  "releaseDate": "2026-11-11"
+  "changelog": "feat(mirror,boost): 3-tier scrcpy-server ultra low-latency mirroring & always check latest Aura TV Home release (v1.4.7-id)",
+  "releaseDate": "2026-12-06"
 }
